@@ -1,0 +1,29 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Never saves to disk. A full memory returns errors instead of deleting live pipes.
+    command: ["redis-server","--save","","--appendonly","no","--maxmemory","1gb","--maxmemory-policy","noeviction"]
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379
+      TRUST_PROXY: "true"
+      RL_SECRET: ${RL_SECRET}
+      PORT: "3000"
+      OPERATOR: ${OPERATOR}
+      CONTACT_EMAIL: ${CONTACT_EMAIL}
+    depends_on: [redis]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80","443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+volumes:
+  caddy_data: {}

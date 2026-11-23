@@ -1,0 +1,6 @@
+services:
+  redis:
+    image: redis:7-alpine
+    # No persistence: pipes must never touch disk. noeviction: a live pipe is never evicted.
+    command: ["redis-server","--save","","--appendonly","no","--maxmemory","256mb","--maxmemory-policy","noeviction"]
+    ports: ["127.0.0.1:6379:6379"]

@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: burnpipe-transfer
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: RL_SECRET
+        generateValue: true
+      - key: OPERATOR
+        value: BurnPipe Transfer
+      - key: CONTACT_EMAIL
+        value: burnpipetransfer@protonmail.com
