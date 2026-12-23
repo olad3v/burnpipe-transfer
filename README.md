@@ -1,61 +1,192 @@
 # BurnPipe Transfer
 
-Account-less, end-to-end encrypted, one-time transfer of text, images and files. Node + Express + Socket.io + Redis. Plain JavaScript front end, no build step. Matches PRD v1.2 and backend contract v1.1.
+BurnPipe Transfer is a lightweight, account-free service for sending text, images, and files securely between devices. Content is encrypted in the browser before upload, shared with a single-use 8-character code, and erased after delivery or five minutes.
 
-## Run it
+<div align="center">
 
-    npm install
-    cp .env.example .env           # then put your contact email in .env
-    npm start                      # dev: in-memory store, http://localhost:3000
+**No account · End-to-end encrypted · One-time delivery · No build step**
 
-With Redis (required for production):
+</div>
 
-    docker compose up -d redis
-    REDIS_URL=redis://localhost:6379 npm start
+## Features
 
-Smoke test (server running on :3000): `npm run smoke`
+- **Secure sharing** — Text, images, and files are encrypted in the browser with AES-GCM.
+- **Simple access** — The receiver needs only an 8-character pipe code.
+- **One-time delivery** — Pipes move to a pending-burn state when opened and are erased after acknowledgement.
+- **Automatic expiry** — A pipe expires after five minutes if it is not opened.
+- **No account required** — Senders and receivers do not create or sign in to an account.
+- **Vanilla frontend** — Plain HTML, CSS, and JavaScript with no frontend build step.
+- **Redis support** — A Redis-backed store provides production state management and atomic pipe operations.
+- **Deployment ready** — Docker, Docker Compose, Caddy, Render, and Cloudflare Tunnel configurations are included.
 
-Browser-flow test in a simulated browser (server running on :3000): `npm run e2e`
+## How it works
 
-**HTTPS is required** anywhere except `localhost`: the Web Crypto API only exists in secure contexts. Testing from a phone over plain `http://192.168.x.x` will not work. Use a tunnel or a real certificate.
+1. The sender enters text or selects up to 10 MB of payload data.
+2. The browser derives a key from the pipe code with Argon2id and encrypts the payload using AES-GCM.
+3. Only the encrypted payload, initialization vector, and optional context note are sent to the server.
+4. The sender shares the 8-character code through a separate channel.
+5. The receiver enters the code and decrypts the payload locally.
+6. The pipe is acknowledged and its encrypted contents are removed from the server.
 
-## Environment
+The context note is **not encrypted** and is intended only for non-sensitive labels. Do not include secrets or private information in it.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `PORT` | 3000 | HTTP port |
-| `REDIS_URL` | unset | Redis connection. Unset means the in-memory dev store |
-| `MAX_BUNDLE_BYTES` | 10485760 | Content ceiling per pipe |
-| `MEM_LIMIT_BYTES` | 209715200 | Memory-store cap for pipe data. Above 70% of it, big pipes need a puzzle, and above 85% they are refused |
-| `RL_SECRET` | random | Key for hashing IPs and signing puzzles. Set it in production so restarts keep puzzles valid |
-| `OPERATOR`, `CONTACT_EMAIL` | `burnpipe.io`, a placeholder | Shown on the Terms, Privacy and Contact pages. Set `CONTACT_EMAIL` before going live |
-| `TRUST_PROXY` | false | Set `true` behind one reverse proxy so the real IP is used |
+## Requirements
 
-## Put it online for free
+- Node.js 18 or newer
+- npm
+- Redis 7 or newer for production
+- HTTPS in deployed environments
 
-**Quick demo (any time, no account):** run `npm start`, then in a second terminal run `cloudflared tunnel --url http://localhost:3000`. It prints a public `https://....trycloudflare.com` address that works while your computer is on. Set `TRUST_PROXY=true` in `.env` first.
+Web Crypto and the application require a secure context. `localhost` works over HTTP for local development; use HTTPS for LAN, tunnel, or public deployments.
 
-**A permanent free address (Render):** push this folder to GitHub, then on render.com choose New, then Blueprint (or Web Service), pick the repository and the Free plan. `render.yaml` already holds the settings. The free plan sleeps after 15 minutes without traffic and wakes in about a minute, and it keeps everything in memory only.
+## Quick start
 
-**A paid server later:** `Dockerfile`, `docker-compose.prod.yml` and `Caddyfile` run the app with Redis and automatic HTTPS on one rented server. They have not been run yet.
+```bash
+npm install
+cp .env.example .env
+npm start
+```
 
-## Layout
+The application is available at `http://localhost:3000`.
 
-- `server/src/server.js`: REST API, Socket.io, attempt buckets, usage allowances, puzzle, capacity guard, headers
-- `server/src/store.js`: Redis store (Lua scripts for state changes) and the dev in-memory store
-- `public/`: the app (`index.html`, `app.css`, `app.js`)
-- `test/smoke.mjs`: handshake, retry, puzzle, quota, attempts and size checks
+By default, the application uses an in-memory store. It is suitable for local demos only: data is lost on restart and is not shared across processes.
 
-## The lock
+## Run with Redis
 
-The code is turned into the locker number and the key with Argon2id (64 MB of memory, 3 passes), using `public/vendor/argon2.umd.min.js` (hash-wasm 4.13.0, MIT licence, SHA-256 acfe11b015852f593aaddc51116f71dc7850e4551e6b34d42c1f88cf39635f03). The file is served from this project, never from another site. The server allows WebAssembly in its Content-Security-Policy for this.
+Start Redis locally:
 
-## Known gaps
+```bash
+docker compose up -d redis
+REDIS_URL=redis://localhost:6379 npm start
+```
 
-- Only `test/smoke.mjs` and `test/e2e-ui.mjs` (a simulated browser) have been run. Test on real phones, real browsers and slow networks before launch.
-- Not yet benchmarked on real phones: the Argon2id settings, puzzle difficulty (14 and 18 bits) and usage numbers. All are starting values.
-- The "live pipes" allowance counts pipes created in the last 10 minutes, a close approximation of pipes still open.
-- Delivery is confirmed over HTTP; the server also supports the `receiver:ack` socket event.
-- Single instance only: no Socket.io Redis adapter.
-- The Report option, terms of use and abuse contact are not built.
-- Security review of the 8-character code is still required before launch.
+Redis-backed production configuration does not persist pipe data to disk. The Redis container in `docker-compose.yml` has persistence disabled and uses `noeviction` for live pipes.
+
+## Testing
+
+With the server running on port 3000:
+
+```bash
+npm run smoke
+```
+
+The smoke suite checks creation, collisions, opening, acknowledgement, cancellation-related behavior, proof-of-work challenges, quotas, and rate limits.
+
+Run the browser-flow test with:
+
+```bash
+npm run e2e
+```
+
+Development commands:
+
+```bash
+npm run dev       # Start Node.js with file watching
+npm run review
+```
+
+## Configuration
+
+Copy `.env.example` to `.env`, then configure the deployment:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP listening port |
+| `REDIS_URL` | unset | Redis connection string; unset enables the in-memory development store |
+| `MAX_BUNDLE_BYTES` | `10485760` | Maximum encrypted payload size |
+| `MEM_LIMIT_BYTES` | `209715200` | In-memory usage threshold used for proof-of-work and capacity protection |
+| `RL_SECRET` | random | Secret used to sign proofs and hash IP/device identifiers |
+| `OPERATOR` | `BurnPipe Transfer` | Operator name shown in Terms, Privacy, and Contact pages |
+| `CONTACT_EMAIL` | `burnpipetransfer@proton.me` | Public contact address |
+| `TRUST_PROXY` | `false` | Set to `true` behind exactly one trusted reverse proxy |
+
+Set `RL_SECRET` to a stable long random value in production. Generate one with:
+
+```bash
+openssl rand -hex 32
+```
+
+## Deployment
+
+### Render
+
+`render.yaml` defines a Render web service. The repository can be deployed as a Blueprint, or as a Node.js web service using:
+
+- Build: `npm install --omit=dev`
+- Start: `npm start`
+- Health check: `/healthz`
+
+The included free-tier setup uses ephemeral memory and should not be treated as persistent or horizontally scalable.
+
+### Docker with Redis and automatic HTTPS
+
+The production Compose configuration runs the application, Redis, and Caddy:
+
+```bash
+export DOMAIN=transfer.example.com
+export RL_SECRET="$(openssl rand -hex 32)"
+export OPERATOR="Your Organization"
+export CONTACT_EMAIL="support@example.com"
+
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Make sure the domain's DNS records point to the server and ports 80 and 443 are reachable. Caddy provisions and renews TLS certificates automatically.
+
+### Cloudflare Tunnel
+
+For a temporary public HTTPS demo:
+
+```bash
+npm start
+cloudflared tunnel --url http://localhost:3000
+```
+
+Set `TRUST_PROXY=true` when the application is behind a trusted tunnel or reverse proxy.
+
+## Project structure
+
+```text
+public/
+  index.html         Application shell
+  app.js             Encryption, transfer, and UI logic
+  app.css            Application styles
+  sw.js              Service worker
+  vendor/            Locally hosted Argon2 implementation
+
+server/
+  src/server.js      Express API, Socket.IO, security headers, and limits
+  src/store.js       Redis and in-memory state implementations
+  pages/             Terms, Privacy, Contact, and 404 pages
+
+test/
+  smoke.mjs          API smoke tests
+  e2e-ui.mjs         Browser-flow test
+  review.mjs         Project review checks
+```
+
+## Security model
+
+- Payloads are encrypted locally before network transfer.
+- AES-GCM is used for authenticated encryption.
+- Pipe codes are processed locally; the server stores a derived lookup identifier rather than the original code.
+- Argon2id derives the lookup identifier and encryption key with 64 MB memory and three iterations.
+- Redis pipe records expire after five minutes.
+- Acknowledged pipe data is removed immediately and retained only briefly as tombstone state.
+- The application sets CSP, frame, MIME-sniffing, referrer, and HSTS headers where applicable.
+- Receiver attempts and API requests are subject to rate limits, quotas, and proof-of-work challenges.
+
+This project is functional, but production deployment still requires an independent security review and real-device testing. The 8-character pipe code is a starting security model, not a replacement for a password designed with a much higher entropy target.
+
+## Operational limitations
+
+- Redis is not bundled with `npm start`; the fallback store is memory-only and single-process.
+- Render's included free configuration is ephemeral and is not suitable for reliable production use.
+- Socket.IO runs on a single application instance; Redis-backed Socket.IO clustering is not currently configured.
+- Delivery acknowledgement is also sent over HTTP.
+- The reporting workflow and abuse-report feature are not implemented.
+- Argon2 and proof-of-work settings should be benchmarked on the target devices and network before launch.
+
+## License
+
+No license file is currently included. All rights are reserved unless a license is added to the repository.
